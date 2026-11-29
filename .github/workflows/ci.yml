@@ -63,17 +63,12 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m build --wheel
-      # distros.json ships as a data file rather than package data, so an install
-      # that silently dropped it would still import and only fail at runtime.
       - name: Install the wheel and run it from outside the repo
         run: |
           python -m venv /tmp/venv
           /tmp/venv/bin/pip install dist/*.whl
           cd /tmp && /tmp/venv/bin/isox --list
 
-      # A wheel's data files land wherever the install *scheme* puts them, which
-      # is not sys.prefix for --user. Looking only there made `pip install --user`
-      # produce a tool that couldn't find its own config and refused to start.
       - name: Install with --user and run it from outside the repo
         run: |
           export PYTHONUSERBASE=/tmp/userbase
