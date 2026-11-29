@@ -26,8 +26,7 @@ exit codes:
 
 RELEASE_PATTERN = re.compile(r"[0-9]+(\.[0-9]+)*")
 
-# Filenames from a mirror may use only these characters. That refuses Windows
-# drive prefixes ("C:x.iso") and terminal control characters along with slashes.
+# restricts filenames to these characters
 SAFE_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
 
 
@@ -102,15 +101,15 @@ def distros_path_candidates():
     if override:
         return [override]
     candidates = [
-        # A user's own copy wins, and unlike the bundled one it survives an upgrade
+        # a users own copy
         os.path.join(user_config_dir(), "distros.json"),
-        # Beside the script: a git clone.
+        # beside the script (like a clone)
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "distros.json"),
-        # The install scheme's own data directory
+        # data directory
         os.path.join(sysconfig.get_path("data"), "share", "isox", "distros.json"),
-        # pip install --user.
+        # pip install --user
         os.path.join(site.getuserbase(), "share", "isox", "distros.json"),
-        # venv and pipx, where prefix and data coincide.
+        # venv and pipx
         os.path.join(sys.prefix, "share", "isox", "distros.json"),
     ]
     return list(dict.fromkeys(candidates))
@@ -126,7 +125,7 @@ def resolve_distros_path():
 
 DISTROS_PATH = resolve_distros_path()
 
-# Distros publish release candidates into the same directory as final releases
+# distros publish pre-releases into same directory as final ones
 DEFAULT_FILENAME_EXCLUDES = ("_rc", "-rc", "_beta", "-beta", "_alpha", "-alpha")
 
 USER_AGENT = f"ISOx/{__version__} (+https://github.com/logjxn/ISOx)"
@@ -190,7 +189,7 @@ def write_meta(meta_path, url, fingerprint):
         with open(meta_path, "w") as f:
             json.dump({"url": url, "fingerprint": fingerprint}, f)
     except OSError:
-        pass  # Non-fatal: worst case scenario is a .part is discarded
+        pass 
 
 
 def discard_part(part_path, meta_path):
@@ -202,11 +201,9 @@ def discard_part(part_path, meta_path):
 
 
 def part_is_stale(part_path, meta_path, url, fingerprint):
-    # Distros with a fixed filename reuse the same name for new ISOs every month.
     stored = read_meta(meta_path)
     if fingerprint is not None and stored is not None and stored["url"] == url:
         return stored["fingerprint"] != fingerprint
-    # No fingerprint we can trust for this mirror, so age is the fallback estimate
     return (time.time() - os.path.getmtime(part_path)) > PART_MAX_AGE_SECONDS
 
 
@@ -235,7 +232,6 @@ def excluded_substrings_for(distro_info):
 
 
 def filename_matches(filename, required_substrings, excluded_substrings):
-    # Excludes ignore case, so "-beta" also catches "-Beta-" and "-BETA-"
     lowered = filename.lower()
     return all(sub in filename for sub in required_substrings) and not any(
         bad.lower() in lowered for bad in excluded_substrings
@@ -311,7 +307,6 @@ def pick_latest_version(names, min_parts=1, prefix="", suffix="", release=None):
         if not (all(part.isdigit() for part in parts) and len(parts) >= min_parts):
             continue
         version = tuple(int(p) for p in parts)
-        # A release of "22" keeps 22, 22.1 and 22.2, but not 220
         if wanted is not None and version[: len(wanted)] != wanted:
             continue
         version_folders.append((version, cleaned))
@@ -328,9 +323,9 @@ def pick_latest_version(names, min_parts=1, prefix="", suffix="", release=None):
 
 
 def resolve_iso_filename(name, distro_info, sources, checksum_filename, release=None):
-    # 1. "iso_filename" -> static and doesn't change, like Arch
-    # 2. "iso_filename_contains" -> scan a shared checksum file
-    # 3. "iso_filename_contains" + html_scan -> scan directory listing when no shared checksum exists
+    # "iso_filename" -> static and doesn't change
+    # "iso_filename_contains" -> scan a shared checksum file
+    # "iso_filename_contains" + html_scan -> scan directory listing when no shared checksum exists
     if "iso_filename" in distro_info:
         return distro_info["iso_filename"]
 
@@ -338,7 +333,7 @@ def resolve_iso_filename(name, distro_info, sources, checksum_filename, release=
     excluded_substrings = excluded_substrings_for(distro_info)
     use_html_scan = distro_info.get("discovery_method", "checksum_scan") == "html_scan"
 
-    # We don't want one dead source to kill discovery if the others are good
+    # we don't want one dead source to kill discovery if the others are good
     for source in sources:
         try:
             if use_html_scan:
@@ -390,12 +385,9 @@ def resolve_iso_filename(name, distro_info, sources, checksum_filename, release=
 
 
 def resolve_checksum_filename(name, distro_info, base, checksum_filename, iso_filename):
-    # Checksum is either scraped or built from a template (.format)
     if distro_info.get("checksum_discovery_method") == "html_scan":
         try:
             return discover_via_html_listing(
-                # Ask for the directory itself. Without the slash, Fedora's server
-                # redirects to add one, and the redirect it sends is plain HTTP.
                 base.rstrip("/") + "/",
                 [],
                 excluded_substrings_for(distro_info),
@@ -411,7 +403,7 @@ def resolve_checksum_filename(name, distro_info, base, checksum_filename, iso_fi
 def parse_checksum_file(text, checksum_format, hash_algo, iso_filename):
     # "single" - file is the hash
     # "bsd" - things like Fedora use this
-    # "multi" - Default, i.e. <hash> <filename> type format
+    # "multi" - default, <hash> <filename> type format
     hash_lookup = {}
     if checksum_format == "bsd":
         for line in text.splitlines():
@@ -429,7 +421,6 @@ def parse_checksum_file(text, checksum_format, hash_algo, iso_filename):
             if len(parts) == 2:
                 hash_lookup[parts[1].lstrip("*")] = parts[0]
     if checksum_format == "single":
-        # First token only: NixOS writes real filename after the hash
         tokens = text.split()
         return {iso_filename: tokens[0] if tokens else ""}
     return hash_lookup
@@ -450,7 +441,6 @@ def download_file(url, destination_path):
         # .part is bigger than server's file, causing issues
         if response.status_code == 416:
             response.close()
-            # With no .part there was no Range to refuse, so a retry can't help
             if existing == 0:
                 raise ISOxError("the server refused the download (HTTP 416).")
             discard_part(part_path, meta_path)
@@ -470,7 +460,7 @@ def download_file(url, destination_path):
             return download_file(url, destination_path)
 
         if existing > 0 and response.status_code != 206:
-            existing = 0  # Server ignored Range header, so start over
+            existing = 0  # serv ignored Range, start over
             mode = "wb"
         else:
             mode = "ab"
@@ -506,8 +496,6 @@ def download_file(url, destination_path):
                         end="",
                         flush=True,
                     )
-    # RequestException subclasses OSError, so it must be caught first
-    # Otherwise the handler below would eat every network failure and say it's a disk error
     except requests.exceptions.RequestException as e:
         print()
         raise ISOxError(
@@ -533,7 +521,6 @@ def download_file(url, destination_path):
 
 
 def natural_sort_key(name):
-    # "foo-10.iso" -> ["foo-", 10, ".iso"], so 10 outranks 9 instead of losing to it
     return [
         int(part) if part.isdecimal() else part for part in re.split(r"(\d+)", name)
     ]
@@ -560,7 +547,7 @@ def discover_via_html_listing(
         if link.endswith(must_end_with)
         and filename_matches(link, required_substrings, excluded_substrings)
     ]
-    # Flat directories like Proxmox's keep every release side by side
+    # flat directories keep every release side by side
     if release_prefix:
         matches = [
             m
@@ -589,7 +576,7 @@ def find_latest_version_folder(
 
 
 def find_latest_lts_folder(directory_url, release=None):
-    # Ubuntu LTS releases are always "YY.04" with YY even
+    # Ubuntu LTS are always "YY.04" with YY even
     response = requests.get(
         directory_url, timeout=10, headers=request_headers(), hooks=HOOKS
     )
@@ -627,7 +614,6 @@ def find_latest_s3_prefix(listing_url, prefix="", suffix="", release=None):
         listing_url, timeout=10, headers=request_headers(), hooks=HOOKS
     )
     response.raise_for_status()
-    # S3 ListBucket XML: read folder names directly. html.parser warns on XML
     names = re.findall(r"<Prefix>([^<]*)</Prefix>", response.text)
     return pick_latest_version(names, prefix=prefix, suffix=suffix, release=release)
 
@@ -647,8 +633,6 @@ def version_finder_for(distro_info, release=None):
 
 
 def find_latest_version(name, discovery_urls, finder, release=None):
-    # Ask every source and keep the newest. Stale mirrors
-    # first can't return an old release
     found = []
     for url in discovery_urls:
         try:
@@ -713,7 +697,7 @@ def check_mirror_throughput(url, sample_bytes=2_000_000):
                 downloaded += len(chunk)
                 if downloaded >= sample_bytes:
                     break
-            elapsed = max(time.time() - start, 1e-6)  # Clock granularity can report 0
+            elapsed = max(time.time() - start, 1e-6)
         return downloaded / elapsed
     except requests.exceptions.RequestException:
         return None
@@ -763,8 +747,6 @@ def fetch_hash_lookup(name, distro_info, checksum_source, iso_filename):
             f"Without it the ISO can't be verified."
         ) from e
     tokens = response.text.split()
-    # A single-format file may name the real build behind an alias
-    # Check that name too, to catch beta builds
     if (
         distro_info.get("checksum_format") == "single"
         and len(tokens) > 1
@@ -784,7 +766,6 @@ def fetch_hash_lookup(name, distro_info, checksum_source, iso_filename):
 
 def verify_local_iso(name, distro_info, filepath, checksum_base):
     """Check an ISO that's already on disk"""
-    # The checksum file lists ISOs by name, so the local input is the key
     iso_filename = os.path.basename(filepath)
     checksum_source = checksum_base.rstrip("/")
     hash_lookup = fetch_hash_lookup(name, distro_info, checksum_source, iso_filename)
@@ -840,7 +821,6 @@ def run():
     parser.add_argument(
         "--list", action="store_true", help="List available distros and exit"
     )
-    # Verifying a file on disk downloads nothing, so it has no output directory
     target = parser.add_mutually_exclusive_group()
     target.add_argument(
         "--output-dir",
@@ -865,7 +845,6 @@ def run():
         print(f"{len(distros)} distros available:")
         for name in distros:
             print(f"  {name}")
-        # Which config won matters once there's more than one place it can live
         print(f"\nconfig: {DISTROS_PATH}")
         return
 
@@ -878,7 +857,6 @@ def run():
         check_release_supported(args.distro, distro_info)
     if args.verify is not None:
         check_verify_supported(args.distro, distro_info, args.verify)
-        # One folder holds every release, and the filename names the one you have
         if args.release is not None and distro_info.get("release_filename_prefix"):
             raise ISOxError(
                 f"'{args.distro}' keeps every release in one folder, so --verify "
@@ -890,7 +868,6 @@ def run():
     hash_algo = distro_info["hash_algo"]
     checksum_base = distro_info.get("checksum_base")
 
-    # For distros that have no stable/latest alias, the current version needs to be discovered before continuing
     if distro_info.get("version_directory", False):
         finder = version_finder_for(distro_info, args.release)
         latest_version = find_latest_version(
@@ -914,7 +891,7 @@ def run():
 
     os.makedirs(args.output_dir, exist_ok=True)
 
-    # checksum_base is often one of the mirrors too, and shouldn't be tried twice
+    # checksum_base is often one of the mirrors too, so don't try twice
     discovery_sources = list(
         dict.fromkeys(([checksum_base] if checksum_base else []) + mirrors)
     )
@@ -960,7 +937,7 @@ def run():
         raise
 
     if matches:
-        # The clean name only exists once the hash has passed
+        # clean name only exists once the hash checks out
         os.replace(unverified_path, destination_path)
         print("Checksum matches, file is good.")
         return
