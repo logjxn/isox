@@ -189,7 +189,7 @@ def write_meta(meta_path, url, fingerprint):
         with open(meta_path, "w") as f:
             json.dump({"url": url, "fingerprint": fingerprint}, f)
     except OSError:
-        pass 
+        pass
 
 
 def discard_part(part_path, meta_path):
