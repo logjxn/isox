@@ -3,8 +3,6 @@
 ![Python](https://img.shields.io/badge/python-3.10+-blue)
 [![PyPI](https://img.shields.io/pypi/v/isox)](https://pypi.org/project/isox/)
 ![License](https://img.shields.io/github/license/logjxn/ISOx)
-![Release](https://img.shields.io/github/v/release/logjxn/ISOx)
-![OS](https://img.shields.io/badge/platform-Linux-orange)
 ![CI](https://github.com/logjxn/ISOx/actions/workflows/ci.yml/badge.svg)
 
 A command-line tool for downloading and verifying Linux distribution `.iso` files.
