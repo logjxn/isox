@@ -125,18 +125,7 @@ isox does not verify GPG signatures. See [SECURITY.md](https://github.com/logjxn
 - Python 3.10+
 - `requests`
 - `beautifulsoup4`
-
-## Development
-
-    pip install -e '.[dev]'
-    pytest
-    black --check .
-    ruff check .
-    bandit isox.py
-
-    pytest -m live       # all distros
-    pytest -m live -s    # printing each resolved filename and hash
-    pytest -m live -k rocky
+- For contribution, all I use is `black` for consistent formatting
 
 ## License
 
