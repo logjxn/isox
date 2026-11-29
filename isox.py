@@ -11,7 +11,7 @@ import sysconfig
 import re
 from bs4 import BeautifulSoup
 
-__version__ = "3.9.1"
+__version__ = "3.10.0"
 PART_MAX_AGE_SECONDS = 24 * 60 * 60
 DEFAULT_DOWNLOAD_DIR = "ISOx_Downloads"
 
@@ -288,12 +288,16 @@ def validate_distro_config(name, distro_info):
             raise ISOxError(f"'{name}' contains a non-HTTPS URL: {url}")
 
 
-def pick_latest_version(names, min_parts=1, prefix="", suffix="", release=None):
+def pick_latest_version(
+    names, min_parts=1, prefix="", suffix="", release=None, skip=()
+):
     wanted = release_parts(release)
 
     version_folders = []
     for name in names:
         cleaned = name.rstrip("/")
+        if cleaned in skip:
+            continue
         number = cleaned
         if prefix:
             if not number.startswith(prefix):
@@ -563,7 +567,7 @@ def discover_via_html_listing(
 
 
 def find_latest_version_folder(
-    directory_url, min_parts=1, prefix="", suffix="", release=None
+    directory_url, min_parts=1, prefix="", suffix="", release=None, skip=()
 ):
     response = requests.get(
         directory_url, timeout=10, headers=request_headers(), hooks=HOOKS
@@ -572,7 +576,7 @@ def find_latest_version_folder(
     soup = BeautifulSoup(response.text, "html.parser")
 
     links = [a.get("href") for a in soup.find_all("a") if a.get("href")]
-    return pick_latest_version(links, min_parts, prefix, suffix, release)
+    return pick_latest_version(links, min_parts, prefix, suffix, release, skip)
 
 
 def find_latest_lts_folder(directory_url, release=None):
@@ -609,26 +613,28 @@ def find_latest_lts_folder(directory_url, release=None):
     return lts_folders[-1][1]
 
 
-def find_latest_s3_prefix(listing_url, prefix="", suffix="", release=None):
+def find_latest_s3_prefix(listing_url, prefix="", suffix="", release=None, skip=()):
     response = requests.get(
         listing_url, timeout=10, headers=request_headers(), hooks=HOOKS
     )
     response.raise_for_status()
     names = re.findall(r"<Prefix>([^<]*)</Prefix>", response.text)
-    return pick_latest_version(names, prefix=prefix, suffix=suffix, release=release)
+    return pick_latest_version(
+        names, prefix=prefix, suffix=suffix, release=release, skip=skip
+    )
 
 
-def version_finder_for(distro_info, release=None):
+def version_finder_for(distro_info, release=None, skip=()):
     if distro_info.get("version_scheme") == "ubuntu_lts":
         return lambda url: find_latest_lts_folder(url, release=release)
     prefix = distro_info.get("version_prefix", "")
     suffix = distro_info.get("version_suffix", "")
     if distro_info.get("version_scheme") == "s3_listing":
         return lambda url: find_latest_s3_prefix(
-            url, prefix=prefix, suffix=suffix, release=release
+            url, prefix=prefix, suffix=suffix, release=release, skip=skip
         )
     return lambda url: find_latest_version_folder(
-        url, prefix=prefix, suffix=suffix, release=release
+        url, prefix=prefix, suffix=suffix, release=release, skip=skip
     )
 
 
@@ -720,6 +726,31 @@ def find_fastest_mirror_by_throughput(mirror_urls):
         )
     fastest = max(results, key=results.get)
     return fastest
+
+
+def points_at_prerelease(distro_info, checksum_base):
+    if (
+        distro_info.get("checksum_format") != "single"
+        or "iso_filename" not in distro_info
+    ):
+        return False
+    filename = distro_info["checksum_filename"].format(
+        iso_filename=distro_info["iso_filename"]
+    )
+    try:
+        response = requests.get(
+            f"{checksum_base.rstrip('/')}/{filename}",
+            timeout=10,
+            headers=request_headers(),
+            hooks=HOOKS,
+        )
+        response.raise_for_status()
+    except requests.exceptions.RequestException:
+        return False
+    tokens = response.text.split()
+    return len(tokens) > 1 and not filename_matches(
+        tokens[1], [], excluded_substrings_for(distro_info)
+    )
 
 
 def fetch_hash_lookup(name, distro_info, checksum_source, iso_filename):
@@ -873,6 +904,18 @@ def run():
         latest_version = find_latest_version(
             args.distro, version_discovery_urls(distro_info), finder, args.release
         )
+        if (
+            args.release is None
+            and checksum_base
+            and points_at_prerelease(
+                distro_info, checksum_base.format(version=latest_version)
+            )
+        ):
+            print(f"{latest_version} is a pre-release. Using the release before it.")
+            finder = version_finder_for(distro_info, skip=(latest_version,))
+            latest_version = find_latest_version(
+                args.distro, version_discovery_urls(distro_info), finder
+            )
         mirrors = [m.format(version=latest_version) for m in mirrors]
         if checksum_base:
             checksum_base = checksum_base.format(version=latest_version)
